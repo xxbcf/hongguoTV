@@ -133,6 +133,7 @@ internal class HomeFeedScreen(
     private val info = LinearLayout(activity).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
     // 左侧竖排操作列：收藏、相关剧集（保留原点击规则，不改动原有逻辑）。
     private val actions = LinearLayout(activity).apply { orientation = VERTICAL }
+    private val leftColumn = LinearLayout(activity).apply { orientation = VERTICAL }
     private val rightColumn = LinearLayout(activity).apply { orientation = VERTICAL }
     private val episodeGrid = LinearLayout(activity).apply { orientation = VERTICAL }
     private val episodeCells = mutableListOf<TextView>()
@@ -304,12 +305,13 @@ internal class HomeFeedScreen(
         actions.setPadding(0, 0, dp(12), 0)
         actions.addView(favoriteButton, lp(-1, dp(44)).apply { bottomMargin = dp(10) })
         actions.addView(relatedButton, lp(-1, dp(44)))
+        leftColumn.addView(actions, lp(-1, -2))
         hintLabel.maxLines = 3
         hintLabel.setPadding(0, dp(14), 0, 0)
-        actions.addView(hintLabel, lp(-2, -2))
+        leftColumn.addView(hintLabel, lp(-2, -2))
         positionLabel.gravity = Gravity.START
         positionLabel.setPadding(0, dp(10), 0, 0)
-        actions.addView(positionLabel, lp(-2, -2))
+        leftColumn.addView(positionLabel, lp(-2, -2))
 
         // 右栏：信息、播放全集、选集网格。
         rightColumn.setPadding(dp(12), 0, 0, 0)
@@ -318,7 +320,7 @@ internal class HomeFeedScreen(
         episodeGrid.setPadding(0, dp(10), 0, 0)
         rightColumn.addView(episodeGrid, lp(-1, -2))
 
-        body.addView(actions, lp(dp(230), -1))
+        body.addView(leftColumn, lp(dp(230), -1))
         body.addView(stage, lp(0, -1).apply { weight = 1f })
         body.addView(rightColumn, lp(dp(280), -1))
         carousel.addView(hero, FrameLayout.LayoutParams(-1, -1).apply {
@@ -602,7 +604,7 @@ internal class HomeFeedScreen(
                 val cell = episodeCell(idx)
                 row.addView(cell, lp(0, dp(44)).apply {
                     weight = 1f
-                    marginRight = dp(6)
+                    rightMargin = dp(6)
                 })
                 episodeCells += cell
             }
