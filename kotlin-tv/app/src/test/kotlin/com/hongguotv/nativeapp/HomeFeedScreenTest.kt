@@ -203,7 +203,7 @@ class HomeFeedScreenTest {
             activity.get().setContentView(screen); screen.start(true, false); pump(screen)
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             val stage = get(screen, "stage") as View
-            repeat(3) { stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)) }
+            repeat(3) { stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) }
             assertEquals("1", state.current?.id)
             assertEquals(View.VISIBLE, (get(screen, "info") as View).visibility)
             assertEquals("1", player.loaded)
@@ -233,8 +233,8 @@ class HomeFeedScreenTest {
         try {
             activity.get().setContentView(screen); screen.start(true, false); pump(screen)
             val stage = get(screen, "stage") as View
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
             pump(screen)
             assertEquals("1", state.current?.id)
             release.countDown()
@@ -383,13 +383,14 @@ class HomeFeedScreenTest {
             screen.start(true, false)
             pump(screen)
             val stage = get(screen, "stage") as View
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+            // 右键把选中框移到「播放全集」，当前剧不变。
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
             assertEquals("1", state.current?.id)
-            assertSame(stage.parent, (get(screen, "info") as View).parent)
             assertTrue(texts(screen).first { it.text == "播放全集" }.hasFocus())
             assertTrue(screen.back())
             assertTrue(stage.hasFocus())
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            // 上下键切换推荐剧到第二部。
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             pump(screen)
             texts(screen).first { it.text == "相关剧集 / 预约" }.performClick()
             assertEquals(View.VISIBLE, (get(screen, "info") as View).visibility)
@@ -402,7 +403,7 @@ class HomeFeedScreenTest {
             assertFalse(player.playing)
             stage.performClick()
             assertTrue(player.playing)
-            assertEquals(3, (get(screen, "actions") as ViewGroup).childCount)
+            assertEquals(2, (get(screen, "actions") as ViewGroup).childCount)
             texts(screen).first { it.text == "播放全集" }.performClick()
             assertEquals("2", opened)
         } finally {
@@ -485,7 +486,7 @@ class HomeFeedScreenTest {
             (get(screen, "relatedJob") as? Future<*>)?.get(5, TimeUnit.SECONDS)
             ShadowLooper.idleMainLooper()
             assertFalse((get(screen, "relatedButton") as View).isEnabled)
-            (get(screen, "stage") as View).dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            (get(screen, "stage") as View).dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             pump(screen)
             ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
             (get(screen, "relatedJob") as? Future<*>)?.get(5, TimeUnit.SECONDS)
@@ -693,13 +694,13 @@ class HomeFeedScreenTest {
             screen.start(true, false)
             pump(screen)
             val stage = get(screen, "stage") as View
-            repeat(2) { stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)) }
+            repeat(2) { stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)) }
             assertEquals("3", state.current?.id)
             ShadowLooper.idleMainLooper(299, TimeUnit.MILLISECONDS)
             assertEquals(listOf("1"), backend.preparedIds.toList())
             pump(screen)
             assertEquals(listOf("1", "3"), backend.preparedIds.toList())
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             screen.close()
             ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
             assertEquals(listOf("1", "3"), backend.preparedIds.toList())
@@ -802,7 +803,7 @@ class HomeFeedScreenTest {
     @Test
     fun switchingWorksCancelsPendingTrialRecovery() {
         TrialRecoveryFixture { id, _ -> if (id == "1") EmptyPlaybackResponseException() else null }.use { f ->
-            f.screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            f.screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             pump(f.screen)
             assertEquals("2", f.player.loaded)
             f.advance(20)
@@ -888,7 +889,7 @@ class HomeFeedScreenTest {
             // 用闸门固定 CI 中的时序：切换作品时，第二部作品仍在后台预加载。
             ShadowLooper.idleMainLooper(2250, TimeUnit.MILLISECONDS)
             assertTrue(prefetchEntered.await(5, TimeUnit.SECONDS))
-            screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            screen.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             assertEquals("2", state.current?.id)
             finishPreload.countDown()
             // pump 只等待前台 job；晋升的预加载由 prefetchJob 交付，必须单独等待。
@@ -999,7 +1000,7 @@ class HomeFeedScreenTest {
             // 可以提前读取推荐元数据，但此时只准备当前作品的视频。
             assertEquals(1, backend.prepares)
             val stage = get(screen, "stage") as View
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             pump(screen)
             assertEquals("2", player.loaded)
             player.status?.invoke(TrialStatus.ENDED)
@@ -1017,7 +1018,7 @@ class HomeFeedScreenTest {
             assertTrue(state.ended)
             assertEquals(1, state.episodeIndex)
             assertFalse(screen.back())
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
             pump(screen)
             assertEquals("1", state.current?.id)
             assertEquals(0, state.episodeIndex)
@@ -1100,7 +1101,7 @@ class HomeFeedScreenTest {
             val clears = player.clears
             val loads = player.loads
             val stage = get(screen, "stage") as View
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
             pump(screen)
             assertEquals("2", player.loaded)
             assertEquals(4, backend.prepares)
@@ -1108,7 +1109,7 @@ class HomeFeedScreenTest {
             assertEquals(loads, player.loads)
             assertEquals(1, player.selections)
             assertTrue("预加载直切也必须记录当前展示作品", "2" in backend.displayedIds)
-            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+            stage.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
             pump(screen)
             assertEquals("1", player.loaded)
             assertEquals(4, backend.prepares)
@@ -1161,7 +1162,7 @@ class HomeFeedScreenTest {
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             val pending = get(screen, "prefetchJob") as Future<*>
             (get(screen, "stage") as View).dispatchKeyEvent(
-                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
             )
             assertEquals("2", state.current?.id)
             assertFalse(pending.isCancelled)
@@ -1216,7 +1217,7 @@ class HomeFeedScreenTest {
             ShadowLooper.idleMainLooper(2250, TimeUnit.MILLISECONDS)
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             (get(screen, "stage") as View).dispatchKeyEvent(
-                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)
+                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
             )
             finish.countDown()
             finishPrefetch(screen)
