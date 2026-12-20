@@ -14,6 +14,9 @@ import android.widget.TextView
 
 internal interface HandlesHorizontalKeys
 
+/** 视图自己处理上下键（切集 / 切剧），外壳不做纵向焦点接管。 */
+internal interface HandlesVerticalKeys
+
 /** Fixed navigation rail. Content geometry never changes when the rail gains focus. */
 internal class CatalogShell(context: Context, private val phone: (View) -> Unit = {}, private val navigate: (Int) -> Unit) : LinearLayout(context) {
     val body = LinearLayout(context).apply { orientation = VERTICAL }
@@ -138,7 +141,7 @@ internal class CatalogShell(context: Context, private val phone: (View) -> Unit 
         // geometry and stale nextFocus IDs. At the top, provide a direct route home.
         val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
         if (event.action == KeyEvent.ACTION_DOWN && vertical && inContent(focused) &&
-            focused !is android.widget.AbsListView) {
+            focused !is android.widget.AbsListView && focused !is HandlesVerticalKeys) {
             val direction = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) FOCUS_UP else FOCUS_DOWN
             val next = focused?.focusSearch(direction)
             if (next == null || next === focused || !inContent(next)) {
