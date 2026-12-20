@@ -4,6 +4,7 @@ package com.hongguotv.nativeapp
 // 随心看组件：组装分类栏、视频区和操作栏，并管理播放请求及遥控器焦点。
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
@@ -91,7 +92,7 @@ internal class HomeFeedScreen(
     private var lastPlaybackError: androidx.media3.common.PlaybackException? = null
     private var healTarget: String? = null
     private var healAttempts = 0
-    private val stage = object : FrameLayout(activity), HandlesHorizontalKeys {}
+    private val stage = object : FrameLayout(activity), HandlesHorizontalKeys, HandlesVerticalKeys {}
     private val hero = FrameLayout(activity)
     private val poster = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK) }
     private var slideDirection = 1
@@ -126,19 +127,31 @@ internal class HomeFeedScreen(
     }
     private val title = label("发现下一部好剧", 25f)
     private val meta = label("随心看", 13f, TvVisual.accent)
-    private val intro = label("左右换剧，当前作品自动连播。", 15f, TvStyle.muted)
+    private val intro = label("上下换剧，当前作品自动连播。", 15f, TvStyle.muted)
     private val status = label("正在准备热门作品…", 15f)
     private val tag = label("热门发现", 12f, TvVisual.accent)
     private val info = LinearLayout(activity).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-    private val actions = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val buttons = mutableListOf<TextView>()
+    // 左侧竖排操作列：收藏、相关剧集（保留原点击规则，不改动原有逻辑）。
+    private val actions = LinearLayout(activity).apply { orientation = VERTICAL }
+    private val leftColumn = LinearLayout(activity).apply { orientation = VERTICAL }
+    private val rightColumn = LinearLayout(activity).apply { orientation = VERTICAL }
+    private val episodeGrid = LinearLayout(activity).apply { orientation = VERTICAL }
+    private val episodeCells = mutableListOf<TextView>()
+    private var gridCount = -1
+    private val hintLabel = label("上下换剧 · OK 暂停 / 继续 · 右键进入全集，上下切集", 12f, TvStyle.muted)
     private val watchButton: TextView
     private lateinit var favoriteButton: TextView
     private val recommendButton: TextView
     private val comicButton: TextView
     private val realButton: TextView
 
+    private companion object {
+        const val EPISODE_COLUMNS = 5
+    }
+
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+
+    private class KeyButton(context: Context) : TextView(context), HandlesVerticalKeys
 
     private fun label(value: String, size: Float, color: Int = TvStyle.text) =
         TextView(activity).apply {
@@ -151,7 +164,11 @@ internal class HomeFeedScreen(
     private fun lp(w: Int = -1, h: Int = -2) = LayoutParams(w, h)
 
     private fun button(value: String, action: () -> Unit) =
-        label(value, 14f).apply {
+        KeyButton(activity).apply {
+            text = value
+            textSize = 14f
+            setTextColor(TvStyle.text)
+            includeFontPadding = false
             id = View.generateViewId()
             isFocusable = true
             isFocusableInTouchMode = false
@@ -207,8 +224,7 @@ internal class HomeFeedScreen(
         typeChoices.forEachIndexed { i, b ->
             types.addView(
                 b,
-                lp(0, dp(40)).apply {
-                    weight = 1f
+                lp(dp(96), dp(40)).apply {
                     rightMargin = dp(8)
                 },
             )
@@ -223,26 +239,29 @@ internal class HomeFeedScreen(
         hero.clipToOutline = true
         hero.elevation = 0f
         hero.setPadding(dp(2), dp(2), dp(2), dp(2))
-        val body = LinearLayout(activity).apply { orientation = VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        // 主体三栏：左侧收藏 / 相关剧集，中间播放封面，右侧信息 + 播放全集 + 选集网格。
+        val body = LinearLayout(activity).apply {
+            orientation = HORIZONTAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
         hero.addView(body, FrameLayout.LayoutParams(-1, -1))
         tag.setPadding(0, dp(5), 0, dp(8))
         tag.background = null
 
-        val content = LinearLayout(activity).apply { setPadding(0, 0, 0, 0) }
         stage.isFocusable = true
         stage.isFocusableInTouchMode = false
         stage.isClickable = true
-        stage.contentDescription = "左右换剧，确定暂停或继续，下键进入操作"
+        stage.contentDescription = "上下换剧，确定暂停或继续，右键进入播放全集"
         stage.background = TvStyle.shape(activity, Color.BLACK, radius = 7)
         stage.clipToOutline = true
         stage.addView(playback.view, FrameLayout.LayoutParams(-1, -1))
         stage.addView(poster, FrameLayout.LayoutParams(-1, -1))
+
         info.addView(tag)
         status.gravity = Gravity.CENTER
         status.textSize = 12f
         status.setPadding(dp(8), dp(6), dp(8), dp(6))
         status.background = TvStyle.shape(activity, Color.argb(215, 11, 15, 21))
-        content.addView(stage, lp(0, -1).apply { weight = 1f })
         title.typeface = Typeface.DEFAULT_BOLD
         title.textSize = 22f
         title.maxLines = 2
@@ -259,16 +278,11 @@ internal class HomeFeedScreen(
         info.setPadding(dp(12), dp(10), dp(12), dp(10))
         info.setBackgroundColor(TvStyle.surface)
         info.addView(status)
-        content.addView(info, lp(dp(220), -1))
-        body.addView(content, lp(-1, 0).apply { weight = 1f })
-        carousel.addView(hero, FrameLayout.LayoutParams(-1, -1).apply {
-            setMargins(0, dp(8), 0, dp(8))
-        })
-        addView(carousel, lp(-1, 0).apply { weight = 1f })
+
         watchButton =
             button("播放全集") { openCurrent() }
         favoriteButton =
-            button("账户收藏") {
+            button("加入本机收藏") {
                 state.current?.let {
                     state.userPaused = true
                     playback.pause()
@@ -286,32 +300,52 @@ internal class HomeFeedScreen(
                 related(it, relatedButton)
             }
         }
-        buttons += listOf(watchButton, favoriteButton, relatedButton)
-        buttons.forEachIndexed { index, b ->
-            actions.addView(
-                b,
-                lp(0, dp(44)).apply {
-                    weight = 1f
-                    if (index < buttons.lastIndex) rightMargin = dp(10)
-                },
-            )
-            b.nextFocusLeftId = buttons.getOrNull(index - 1)?.id ?: b.id
-            b.nextFocusRightId = buttons.getOrNull(index + 1)?.id ?: b.id
-            b.nextFocusUpId = stage.id
-            b.nextFocusDownId = b.id
-        }
-        actions.setPadding(0, dp(10), 0, 0)
-        body.addView(actions)
-        positionLabel.gravity = Gravity.CENTER
-        positionLabel.setPadding(0, 0, 0, 0)
-        addView(positionLabel, lp(-1, dp(24)))
-        addView(label("← →  换剧     OK  暂停 / 继续     ↓  操作     ↑  分类", 12f, TvStyle.muted).apply {
-            gravity = Gravity.CENTER
-        }, lp(-1, dp(24)))
+
+        // 左栏：收藏、相关剧集（原规则不变），下方为操作提示。
+        actions.setPadding(0, 0, dp(12), 0)
+        actions.addView(favoriteButton, lp(-1, dp(44)).apply { bottomMargin = dp(10) })
+        actions.addView(relatedButton, lp(-1, dp(44)))
+        leftColumn.addView(actions, lp(-1, -2))
+        hintLabel.maxLines = 3
+        hintLabel.setPadding(0, dp(14), 0, 0)
+        leftColumn.addView(hintLabel, lp(-2, -2))
+        positionLabel.gravity = Gravity.START
+        positionLabel.setPadding(0, dp(10), 0, 0)
+        leftColumn.addView(positionLabel, lp(-2, -2))
+
+        // 右栏：信息、播放全集、选集网格。
+        rightColumn.setPadding(dp(12), 0, 0, 0)
+        rightColumn.addView(info, lp(-1, 0).apply { weight = 1f })
+        rightColumn.addView(watchButton, lp(-1, dp(44)).apply { topMargin = dp(10) })
+        episodeGrid.setPadding(0, dp(10), 0, 0)
+        rightColumn.addView(episodeGrid, lp(-1, -2))
+
+        body.addView(leftColumn, lp(dp(230), -1))
+        body.addView(stage, lp(0, -1).apply { weight = 1f })
+        body.addView(rightColumn, lp(dp(280), -1))
+        carousel.addView(hero, FrameLayout.LayoutParams(-1, -1).apply {
+            setMargins(0, dp(8), 0, dp(8))
+        })
+        addView(carousel, lp(-1, 0).apply { weight = 1f })
+
+        favoriteButton.nextFocusLeftId = favoriteButton.id
+        favoriteButton.nextFocusRightId = stage.id
+        favoriteButton.nextFocusUpId = favoriteButton.id
+        favoriteButton.nextFocusDownId = relatedButton.id
+        relatedButton.nextFocusLeftId = relatedButton.id
+        relatedButton.nextFocusRightId = stage.id
+        relatedButton.nextFocusUpId = favoriteButton.id
+        relatedButton.nextFocusDownId = relatedButton.id
+        // 焦点在播放画面：上下键切换推荐剧；右键进入「播放全集」，左键留在画面。
         stage.nextFocusLeftId = stage.id
-        stage.nextFocusRightId = stage.id
-        stage.nextFocusUpId = recommendButton.id
-        stage.nextFocusDownId = watchButton.id
+        stage.nextFocusRightId = watchButton.id
+        stage.nextFocusUpId = stage.id
+        stage.nextFocusDownId = stage.id
+        // 焦点在「播放全集」：左键回到画面；上下键在当前剧内切集；下键进入选集网格。
+        watchButton.nextFocusLeftId = stage.id
+        watchButton.nextFocusRightId = watchButton.id
+        watchButton.nextFocusUpId = watchButton.id
+        watchButton.nextFocusDownId = watchButton.id
         nav.forEach {
             it.nextFocusDownId =
                 (if (state.recommendation) recommendButton
@@ -326,22 +360,47 @@ internal class HomeFeedScreen(
         stage.setOnKeyListener { _, key, event ->
             when (key) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) recommendButton.requestFocus()
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) move(-1)
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) showActions()
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) move(1)
                     true
                 }
-                KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
-                        move(if (key == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+                        watchButton.requestFocus()
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> true
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER -> {
+                    if (event.action == KeyEvent.ACTION_UP) toggle()
+                    true
+                }
+                else -> false
+            }
+        }
+        watchButton.setOnKeyListener { _, key, event ->
+            when (key) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+                        switchEpisode(-1)
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)
+                        focusCurrentCell()
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) stage.requestFocus()
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER -> {
-                    if (event.action == KeyEvent.ACTION_UP) toggle()
+                    if (event.action == KeyEvent.ACTION_UP) openCurrent()
                     true
                 }
                 else -> false
@@ -450,7 +509,7 @@ internal class HomeFeedScreen(
             failed = true
             poster.visibility = View.VISIBLE
             status.visibility = View.VISIBLE
-            status.text = "加载超时 · 按确定重试，或左右换剧"
+            status.text = "加载超时 · 按确定重试，或上下换剧"
             paintActions()
             return
         }
@@ -498,8 +557,9 @@ internal class HomeFeedScreen(
         paintActions()
     }
 
+    // 焦点不在播放画面时，返回键先收回播放画面，再交给外层导航。
     fun back(): Boolean {
-        if (!actions.hasFocus()) return false
+        if (stage.hasFocus()) return false
         stage.requestFocus()
         return true
     }
@@ -517,11 +577,98 @@ internal class HomeFeedScreen(
         state.current?.let { remember(force = true); pause(); watch(it) }
     }
 
-    // 下键将焦点移到主卡底部操作栏。
-    private fun showActions() {
-        actions.visibility = View.VISIBLE
-        paintActions()
-        (if (watchButton.isEnabled) watchButton else stage).requestFocus()
+    // 根据当前剧集总集数重建选集网格；集数不变时只刷新高亮。
+    private fun refreshGrid() {
+        val count = clip?.episodeCount ?: 0
+        if (count != gridCount) {
+            gridCount = count
+            rebuildGrid()
+        } else paintGrid()
+    }
+
+    private fun rebuildGrid() {
+        episodeGrid.removeAllViews()
+        episodeCells.clear()
+        val count = gridCount
+        if (count <= 0) return
+        val rows = (count + EPISODE_COLUMNS - 1) / EPISODE_COLUMNS
+        for (r in 0 until rows) {
+            val row = LinearLayout(activity)
+            val start = r * EPISODE_COLUMNS
+            for (c in 0 until EPISODE_COLUMNS) {
+                val idx = start + c
+                if (idx >= count) {
+                    row.addView(Space(activity), lp(0, dp(44)).apply { weight = 1f })
+                    continue
+                }
+                val cell = episodeCell(idx)
+                row.addView(cell, lp(0, dp(44)).apply {
+                    weight = 1f
+                    rightMargin = dp(6)
+                })
+                episodeCells += cell
+            }
+            episodeGrid.addView(row, lp(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        episodeCells.forEachIndexed { i, cell ->
+            cell.nextFocusLeftId = if (i % EPISODE_COLUMNS == 0) cell.id else episodeCells[i - 1].id
+            cell.nextFocusRightId =
+                if (i % EPISODE_COLUMNS == EPISODE_COLUMNS - 1 || i == episodeCells.lastIndex) cell.id
+                else episodeCells[i + 1].id
+            cell.nextFocusUpId = if (i >= EPISODE_COLUMNS) episodeCells[i - EPISODE_COLUMNS].id else watchButton.id
+            cell.nextFocusDownId = episodeCells.getOrNull(i + EPISODE_COLUMNS)?.id ?: cell.id
+        }
+        watchButton.nextFocusDownId = episodeCells.firstOrNull()?.id ?: watchButton.id
+        paintGrid()
+    }
+
+    private fun episodeCell(index: Int) = label("${index + 1}", 14f).apply {
+        id = View.generateViewId()
+        isFocusable = true
+        isFocusableInTouchMode = false
+        isClickable = true
+        gravity = Gravity.CENTER
+        minHeight = dp(44)
+        background = TvStyle.card(activity, false)
+        setOnFocusChangeListener { _, _ -> paintCell(this) }
+        setOnClickListener { playEpisode(index) }
+        tag = "episode-$index"
+        contentDescription = "第 ${index + 1} 集"
+    }
+
+    private fun paintCell(cell: TextView) {
+        val index = episodeCells.indexOf(cell)
+        val current = index == state.episodeIndex
+        cell.background = TvStyle.card(activity, cell.hasFocus(), current)
+        cell.setTextColor(if (current) TvVisual.accent else TvStyle.text)
+        cell.setTypeface(null, if (current) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    private fun paintGrid() = episodeCells.forEach(::paintCell)
+
+    private fun focusCurrentCell() {
+        val target = state.episodeIndex.coerceIn(0, episodeCells.lastIndex)
+        episodeCells.getOrNull(target)?.requestFocus()
+    }
+
+    private fun switchEpisode(delta: Int) {
+        val count = clip?.episodeCount ?: return
+        val target = (state.episodeIndex + delta).coerceIn(0, count - 1)
+        if (target == state.episodeIndex) return
+        playEpisode(target)
+    }
+
+    private fun playEpisode(index: Int) {
+        val count = clip?.episodeCount ?: return
+        if (index !in 0 until count || index == state.episodeIndex) return
+        remember(force = true)
+        clearCurrent(keepPlayer = true, keepPrefetch = prefetchTarget == state.current?.id)
+        state.episodeIndex = index
+        state.position = 0
+        state.ended = false
+        state.userPaused = false
+        loadCurrent(continuingEpisode = true)
+        paintGrid()
     }
 
     private fun paintActions() {
@@ -534,7 +681,7 @@ internal class HomeFeedScreen(
                 state.userPaused -> "继续播放"
                 else -> "暂停播放"
             }
-        stage.contentDescription = "左右换剧，下键进入操作，确定$primaryAction"
+        stage.contentDescription = "上下换剧，右键进入播放全集，确定$primaryAction"
         watchButton.isEnabled = state.current != null
         favoriteButton.isEnabled = state.current != null
         val relatedCount = state.current?.id?.let { relatedCounts[it] }
@@ -545,8 +692,8 @@ internal class HomeFeedScreen(
             relatedCount.second > 0 -> "相关 ${relatedCount.first} 部 · 可预约 ${relatedCount.second} 部"
             else -> "相关剧集 ${relatedCount.first} 部"
         }
-        if (!relatedButton.isEnabled && relatedButton.hasFocus()) watchButton.requestFocus()
-        favoriteButton.text = state.current?.let { favoriteLabel(it.id) } ?: "账户收藏"
+        if (!relatedButton.isEnabled && relatedButton.hasFocus()) favoriteButton.requestFocus()
+        favoriteButton.text = state.current?.let { favoriteLabel(it.id) } ?: "加入本机收藏"
         recommendButton.isSelected = state.recommendation
         comicButton.isSelected = !state.recommendation && state.category == DramaCategory.COMIC
         realButton.isSelected = !state.recommendation && state.category == DramaCategory.REAL
@@ -555,6 +702,7 @@ internal class HomeFeedScreen(
         paintButton(realButton)
         info.visibility = View.VISIBLE
         tag.visibility = info.visibility
+        refreshGrid()
         stage.keepScreenOn = active && clip != null && !state.userPaused && !state.ended && !failed
     }
 
@@ -572,7 +720,7 @@ internal class HomeFeedScreen(
             hero.animate().alpha(1f).translationX(0f).setDuration(240).start()
         }
         ensureNextWorks()
-        positionLabel.text = if (series == null) "正在发现好剧" else "第 ${state.index + 1} 部 · 左右换剧 · ${if (autoNext) "自动连播下一集" else "播完本集停止"}"
+        positionLabel.text = if (series == null) "正在发现好剧" else "第 ${state.index + 1} 部 · 上下换剧 · ${if (autoNext) "自动连播下一集" else "播完本集停止"}"
         title.text = series?.title ?: "发现下一部好剧"
         meta.text =
             if (series == null) "随心看"
@@ -581,7 +729,7 @@ internal class HomeFeedScreen(
                     .filter(String::isNotBlank)
                     .joinToString(" · ")
         intro.text =
-            series?.description?.ifBlank { "当前剧集自动连续播放，左右切换其他作品。" } ?: "选择漫剧或真人剧，左右换一部，找到想追的故事。"
+            series?.description?.ifBlank { "当前剧集自动连续播放，上下切换其他作品。" } ?: "选择漫剧或真人剧，上下换一部，找到想追的故事。"
         tag.text = if (state.recommendation) "推荐 · 随心看" else "${state.category.label}推荐 · 随心看"
         paintActions()
     }
@@ -799,7 +947,7 @@ internal class HomeFeedScreen(
                             diagnosticDetail(error)?.take(640)?.let {
                                 android.util.Log.i("HongguoTV", "Home playback recovery exhausted: $it")
                             }
-                            status.text = "播放恢复未成功 · 可按确定重试，或按 ← → 换一部"
+                            status.text = "播放恢复未成功 · 可按确定重试，或上下换一部"
                         } else status.text = "暂时无法加载 · ${message.ifBlank { "请重试或换一部" }}"
                         paintActions()
                     }
@@ -916,7 +1064,7 @@ internal class HomeFeedScreen(
         if (!autoNext || finished.trialEpisodeIndex >= finished.episodeCount) {
             state.userPaused = true
             status.visibility = View.VISIBLE
-            status.text = if (finished.trialEpisodeIndex >= finished.episodeCount) "本剧已播完 · 左右换剧，或确定重播本集" else "本集已播完 · 已关闭自动下一集，可下键选集"
+            status.text = if (finished.trialEpisodeIndex >= finished.episodeCount) "本剧已播完 · 上下换剧，或确定重播本集" else "本集已播完 · 已关闭自动下一集，可下键选集"
             paintActions()
             return
         }
